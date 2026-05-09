@@ -1,9 +1,28 @@
 import anthropic
-from db.supabase_client import supabase, get_tabla, get_proximos_partidos
+from db.supabase_client import (
+    supabase, get_tabla, get_proximos_partidos,
+    get_resultados_recientes, get_goleadores, get_stats_usuario
+)
 from config import ANTHROPIC_API_KEY
 from datetime import datetime, timezone
+from collections import defaultdict
+import logging
+
+logger = logging.getLogger(__name__)
 
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+
+# Historial de conversación en memoria (últimos N mensajes por usuario)
+_history: dict = defaultdict(list)
+MAX_HISTORY = 6  # últimos 3 intercambios (user + assistant)
+
+
+def _add_to_history(telefono: str, role: str, content: str):
+    """Agrega mensaje al historial y mantiene tamaño"""
+    hist = _history[telefono]
+    hist.append({"role": role, "content": content})
+    if len(hist) > MAX_HISTORY:
+        _history[telefono] = hist[-MAX_HISTORY:]
 
 
 def build_context(telefono: str) -> str:
@@ -12,28 +31,60 @@ def build_context(telefono: str) -> str:
     # Tabla de la penca
     tabla = get_tabla()
     tabla_txt = "\n".join(
-        [f"{i+1}. {u['nombre']} -- {u['puntos']} pts" for i, u in enumerate(tabla)]
+        [f"{i+1}. {u['nombre']} -- {u['puntos']} pts" for i, u in enumerate(tabla[:10])]
     ) or "Sin puntos aun"
 
-    # Proximos partidos
+    # Próximos partidos
     proximos = get_proximos_partidos(5)
     proximos_txt = "\n".join(
-        [f"- {p['equipo_local']} vs {p['equipo_visitante']} -- {p['fecha'][:16].replace('T', ' ')}"
+        [f"- {p['equipo_local']} vs {p['equipo_visitante']} -- "
+         f"{p['fecha'][:16].replace('T', ' ')} -- Grupo {p.get('grupo', '?')}"
          for p in proximos]
     ) or "Sin partidos proximos"
+
+    # Últimos resultados
+    resultados = get_resultados_recientes(5)
+    resultados_txt = "\n".join(
+        [f"- {r['equipo_local']} {r['goles_local']} - {r['goles_visitante']} "
+         f"{r['equipo_visitante']}"
+         for r in resultados]
+    ) or "Sin resultados aun"
+
+    # Goleadores
+    goleadores = get_goleadores(5)
+    goleadores_txt = "\n".join(
+        [f"- {g['player_name']} ({g['team']}) -- {g['goals']} goles"
+         for g in goleadores]
+    ) or "Sin datos de goleadores"
 
     # Info del usuario
     usuario = supabase.table("usuarios") \
         .select("nombre, puntos") \
         .eq("telefono", telefono) \
         .execute().data
-    usuario_txt = f"{usuario[0]['nombre']} con {usuario[0]['puntos']} puntos" \
-        if usuario else "usuario nuevo"
+    if usuario:
+        u = usuario[0]
+        posicion = next(
+            (i+1 for i, t in enumerate(tabla) if t["nombre"] == u["nombre"]),
+            "?"
+        )
+        usuario_txt = f"{u['nombre']} con {u['puntos']} puntos (puesto {posicion}/{len(tabla)})"
+
+        # Stats detalladas
+        stats = get_stats_usuario(telefono)
+        usuario_txt += (
+            f"\nStats: {stats['exactos']} exactos, {stats['aciertos']} aciertos, "
+            f"{stats['fallos']} fallos de {stats['jugadas']} partidos jugados"
+        )
+    else:
+        usuario_txt = "usuario nuevo"
 
     # Predicciones del usuario
     preds = supabase.table("predicciones") \
-        .select("*, partidos(equipo_local, equipo_visitante, jugado, goles_local, goles_visitante)") \
+        .select("*, partidos(equipo_local, equipo_visitante, jugado, goles_local, goles_visitante, fecha)") \
         .eq("usuario_telefono", telefono) \
+        .order("created_at", desc=True) \
+        .limit(10) \
         .execute().data
 
     preds_txt = "\n".join([
@@ -45,52 +96,74 @@ def build_context(telefono: str) -> str:
 
     fecha_actual = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
-    return f"""
-CONTEXTO DE LA PENCA MUNDIAL 2026
+    return f"""CONTEXTO DE LA PENCA MUNDIAL 2026
 
 Fecha actual: {fecha_actual}
 
-TABLA DE POSICIONES:
+TABLA DE POSICIONES (top 10):
 {tabla_txt}
 
 PROXIMOS PARTIDOS:
 {proximos_txt}
 
+ULTIMOS RESULTADOS:
+{resultados_txt}
+
+GOLEADORES:
+{goleadores_txt}
+
 USUARIO ACTUAL: {usuario_txt}
 
-SUS PREDICCIONES:
+SUS PREDICCIONES (ultimas 10):
 {preds_txt}
-"""
+
+COMANDOS DISPONIBLES (que podes sugerirle al usuario):
+- 'predecir' para cargar prediccion (menu interactivo)
+- '/predecir LOCAL X - VISIT Y' para carga directa
+- 'tabla' para ver ranking
+- 'fixture' para proximos partidos
+- 'resultados' para ultimos scores
+- 'mispuntos' para sus stats
+- 'goleadores' para artilleros del mundial"""
 
 
 def responder_con_ia(telefono: str, mensaje: str) -> str:
-    """Llama a Claude con contexto completo de la penca"""
+    """Llama a Claude con contexto completo y historial de conversación"""
 
     contexto = build_context(telefono)
 
     system_prompt = f"""Sos el asistente de una penca del Mundial 2026 en WhatsApp.
 Respondes preguntas sobre la penca, el Mundial, los participantes y los partidos.
-Sos amigable y conciso. Respondes SIEMPRE en espanol rioplatense (vos, che, etc).
-Tus respuestas son cortas (maximo 4 lineas) porque es WhatsApp.
+Sos amigable, copado y conciso. Respondes SIEMPRE en espanol rioplatense (vos, che, etc).
+Tus respuestas son cortas (maximo 5 lineas) porque es WhatsApp.
 IMPORTANTE: No uses markdown (nada de ** ni *), no uses emojis de banderas, solo texto plano.
-Si te preguntan algo que no tiene que ver con el Mundial o la penca, redirigi amablemente la conversacion.
+Si el usuario quiere hacer algo, sugerile el comando apropiado.
+Si te preguntan algo que no tiene que ver con el Mundial o la penca, redirigi amablemente.
 
 {contexto}"""
+
+    # Construir mensajes con historial
+    messages = list(_history.get(telefono, []))
+    messages.append({"role": "user", "content": mensaje})
 
     try:
         response = client.messages.create(
             model="claude-haiku-4-5-20251001",
             max_tokens=300,
             system=system_prompt,
-            messages=[
-                {"role": "user", "content": mensaje}
-            ]
+            messages=messages
         )
-        return response.content[0].text
+        respuesta = response.content[0].text
+
+        # Guardar en historial
+        _add_to_history(telefono, "user", mensaje)
+        _add_to_history(telefono, "assistant", respuesta)
+
+        return respuesta
 
     except Exception as e:
-        print(f"Error Claude API: {e}")
+        logger.error(f"Error Claude API: {e}")
         return (
             "Tuve un problema procesando tu consulta.\n"
-            "Escribi *ayuda* para ver los comandos disponibles."
+            "Escribi 'ayuda' para ver los comandos disponibles."
         )

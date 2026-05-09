@@ -10,3 +10,9 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 FOOTBALL_API_KEY = os.getenv("FOOTBALL_API_KEY")
+
+# WhatsApp Business API - Content Templates (opcional)
+# Configurar después de crear templates en Twilio Console
+TWILIO_CONTENT_SID_RECORDATORIO = os.getenv("TWILIO_CONTENT_SID_RECORDATORIO")
+TWILIO_CONTENT_SID_RESULTADO = os.getenv("TWILIO_CONTENT_SID_RESULTADO")
+TWILIO_CONTENT_SID_RESUMEN = os.getenv("TWILIO_CONTENT_SID_RESUMEN")

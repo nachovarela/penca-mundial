@@ -54,4 +54,71 @@ def get_partido_by_equipos(local: str, visitante: str):
 
 
 def get_todos_usuarios():
-    return supabase.table("usuarios").select("telefono, nombre").execute().data
+    return supabase.table("usuarios").select("telefono, nombre, puntos").execute().data
+
+
+def get_resultados_recientes(limit: int = 8):
+    """Obtiene los últimos partidos terminados"""
+    return supabase.table("partidos") \
+        .select("*") \
+        .eq("jugado", True) \
+        .order("fecha", desc=True) \
+        .limit(limit) \
+        .execute().data
+
+
+def get_goleadores(limit: int = 10):
+    """Obtiene tabla de goleadores"""
+    return supabase.table("goleadores") \
+        .select("*") \
+        .order("goals", desc=True) \
+        .limit(limit) \
+        .execute().data
+
+
+def get_predicciones_partido(partido_id: int):
+    """Obtiene todas las predicciones de un partido"""
+    return supabase.table("predicciones") \
+        .select("*, usuarios(nombre, puntos)") \
+        .eq("partido_id", partido_id) \
+        .order("puntos_obtenidos", desc=True) \
+        .execute().data
+
+
+def get_stats_usuario(telefono: str) -> dict:
+    """Calcula stats del usuario"""
+    preds = supabase.table("predicciones") \
+        .select("puntos_obtenidos, partidos(jugado)") \
+        .eq("usuario_telefono", telefono) \
+        .execute().data
+
+    jugadas = [p for p in preds if p.get("partidos", {}).get("jugado")]
+    exactos = sum(1 for p in jugadas if p.get("puntos_obtenidos") == 3)
+    aciertos = sum(1 for p in jugadas if p.get("puntos_obtenidos") == 1)
+    total_puntos = sum(p.get("puntos_obtenidos", 0) for p in jugadas)
+
+    return {
+        "total_predicciones": len(preds),
+        "jugadas": len(jugadas),
+        "exactos": exactos,
+        "aciertos": aciertos,
+        "fallos": len(jugadas) - exactos - aciertos,
+        "total_puntos": total_puntos,
+    }
+
+
+def get_partidos_sin_prediccion(telefono: str, limit: int = 5):
+    """Obtiene próximos partidos donde el usuario NO tiene predicción"""
+    proximos = get_proximos_partidos(limit * 2)
+    if not proximos:
+        return []
+
+    ids = [p["id"] for p in proximos]
+    preds = supabase.table("predicciones") \
+        .select("partido_id") \
+        .eq("usuario_telefono", telefono) \
+        .in_("partido_id", ids) \
+        .execute().data
+
+    pred_ids = {p["partido_id"] for p in preds}
+    return [p for p in proximos if p["id"] not in pred_ids][:limit]
