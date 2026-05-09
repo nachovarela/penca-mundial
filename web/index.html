@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Penca Mundial 2026</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Russo One', 'sans-serif'],
+            body: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            mundial: {
+              blue: '#0a1628',
+              navy: '#0f2347',
+              red: '#c41e3a',
+              gold: '#d4a234',
+              green: '#1b6b3a',
+              cyan: '#00bcd4',
+              dark: '#060e1a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: linear-gradient(135deg, #060e1a 0%, #0a1628 40%, #0f2347 100%);
+      min-height: 100vh;
+      color: #e2e8f0;
+    }
+    .glass {
+      background: rgba(15, 35, 71, 0.6);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .glass-light {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .glow-gold { box-shadow: 0 0 20px rgba(212, 162, 52, 0.3); }
+    .glow-cyan { box-shadow: 0 0 15px rgba(0, 188, 212, 0.2); }
+    .glow-red { box-shadow: 0 0 15px rgba(196, 30, 58, 0.3); }
+    .gradient-text {
+      background: linear-gradient(135deg, #d4a234, #f0d060, #d4a234);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .tab-active {
+      background: linear-gradient(135deg, rgba(0, 188, 212, 0.2), rgba(212, 162, 52, 0.2));
+      border-bottom: 2px solid #00bcd4;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #c41e3a, #e63e5c);
+      transition: all 0.2s;
+    }
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 15px rgba(196, 30, 58, 0.4);
+    }
+    .btn-secondary {
+      background: linear-gradient(135deg, #1b6b3a, #28a745);
+      transition: all 0.2s;
+    }
+    .btn-secondary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 15px rgba(27, 107, 58, 0.4);
+    }
+    .match-card {
+      transition: all 0.2s;
+    }
+    .match-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(0, 188, 212, 0.3);
+    }
+    .fade-in {
+      animation: fadeIn 0.3s ease-in;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .spinner {
+      border: 3px solid rgba(255,255,255,0.1);
+      border-top: 3px solid #00bcd4;
+      border-radius: 50%;
+      width: 32px; height: 32px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+    input[type="number"] { -moz-appearance: textfield; }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+
+    /* Bracket styles */
+    .bracket-line {
+      border-color: rgba(0, 188, 212, 0.3);
+    }
+    .bracket-match {
+      min-width: 180px;
+    }
+
+    @media (max-width: 640px) {
+      .nav-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .nav-scroll::-webkit-scrollbar { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useMemo, useRef } = React;
+
+    // ==========================================
+    // CONFIG — Cambia estos valores si es necesario
+    // ==========================================
+    const SUPABASE_URL = 'https://xyposnoyqhtufjpdnyaw.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh5cG9zbm95cWh0dWZqcGRueWF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgyMjMzNTgsImV4cCI6MjA5Mzc5OTM1OH0._AwZbca03MBQSf2EKGtZmLp-eb6W41FHK-IXUX7cYsU';
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // ==========================================
+    // HELPERS
+    // ==========================================
+    const formatFecha = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      return d.toLocaleDateString('es-UY', { day: '2-digit', month: 'short' });
+    };
+
+    const formatHora = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      return d.toLocaleTimeString('es-UY', { hour: '2-digit', minute: '2-digit' });
+    };
+
+    const formatFechaCompleta = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      return d.toLocaleDateString('es-UY', {
+        weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+      });
+    };
+
+    const stageNames = {
+      'GROUP_STAGE': 'Fase de Grupos',
+      'ROUND_OF_16': 'Octavos',
+      'QUARTER_FINALS': 'Cuartos',
+      'SEMI_FINALS': 'Semifinal',
+      'THIRD_PLACE': '3er Puesto',
+      'FINAL': 'Final',
+      'LAST_32': 'Dieciseisavos',
+    };
+
+    const getGroupLabel = (grupo) => {
+      if (!grupo) return '';
+      if (grupo.startsWith('GROUP_')) return 'Grupo ' + grupo.replace('GROUP_', '');
+      return stageNames[grupo] || grupo;
+    };
+
+    const FLAG_API = (team) => {
+      const codes = {
+        'Argentina': 'ar', 'Brazil': 'br', 'Uruguay': 'uy', 'Colombia': 'co',
+        'Chile': 'cl', 'Ecuador': 'ec', 'Paraguay': 'py', 'Peru': 'pe',
+        'Venezuela': 've', 'Bolivia': 'bo', 'Mexico': 'mx', 'United States': 'us',
+        'USA': 'us', 'Canada': 'ca', 'Costa Rica': 'cr', 'Panama': 'pa',
+        'Honduras': 'hn', 'Jamaica': 'jm', 'El Salvador': 'sv', 'Trinidad and Tobago': 'tt',
+        'Germany': 'de', 'France': 'fr', 'Spain': 'es', 'England': 'gb-eng',
+        'Italy': 'it', 'Portugal': 'pt', 'Netherlands': 'nl', 'Belgium': 'be',
+        'Croatia': 'hr', 'Switzerland': 'ch', 'Denmark': 'dk', 'Sweden': 'se',
+        'Poland': 'pl', 'Austria': 'at', 'Wales': 'gb-wls', 'Scotland': 'gb-sct',
+        'Serbia': 'rs', 'Czech Republic': 'cz', 'Czechia': 'cz', 'Norway': 'no',
+        'Turkey': 'tr', 'Ukraine': 'ua', 'Romania': 'ro', 'Hungary': 'hu',
+        'Greece': 'gr', 'Slovakia': 'sk', 'Slovenia': 'si', 'Albania': 'al',
+        'North Macedonia': 'mk', 'Bosnia and Herzegovina': 'ba', 'Montenegro': 'me',
+        'Iceland': 'is', 'Republic of Ireland': 'ie', 'Finland': 'fi',
+        'Japan': 'jp', 'South Korea': 'kr', 'Korea Republic': 'kr', 'Australia': 'au',
+        'Saudi Arabia': 'sa', 'Iran': 'ir', 'Qatar': 'qa', 'Iraq': 'iq',
+        'Uzbekistan': 'uz', 'China': 'cn', 'China PR': 'cn', 'Indonesia': 'id',
+        'Bahrain': 'bh', 'Jordan': 'jo', 'Palestine': 'ps', 'Oman': 'om',
+        'United Arab Emirates': 'ae', 'Vietnam': 'vn', 'Thailand': 'th',
+        'Morocco': 'ma', 'Senegal': 'sn', 'Nigeria': 'ng', 'Cameroon': 'cm',
+        'Ghana': 'gh', 'Egypt': 'eg', 'Algeria': 'dz', 'Tunisia': 'tn',
+        'South Africa': 'za', "Côte d'Ivoire": 'ci', 'DR Congo': 'cd',
+        'Mali': 'ml', 'Burkina Faso': 'bf', 'Guinea': 'gn', 'Mozambique': 'mz',
+        'Tanzania': 'tz', 'Congo DR': 'cd', 'Benin': 'bj', 'Cape Verde': 'cv',
+        'Uganda': 'ug', 'Kenya': 'ke', 'Angola': 'ao', 'Zambia': 'zm',
+        'Zimbabwe': 'zw',
+        'New Zealand': 'nz', 'Fiji': 'fj',
+        'Georgia': 'ge', 'Armenia': 'am', 'Azerbaijan': 'az',
+        'Israel': 'il', 'Cyprus': 'cy', 'Luxembourg': 'lu',
+        'Republic of Korea': 'kr',
+      };
+      const code = codes[team];
+      if (code) return `https://flagcdn.com/24x18/${code}.png`;
+      return null;
+    };
+
+    // ==========================================
+    // ICONS (inline SVG components)
+    // ==========================================
+    const IconTrophy = () => (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+        <path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/>
+        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/>
+        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+      </svg>
+    );
+    const IconCalendar = () => (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/>
+        <line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/>
+      </svg>
+    );
+    const IconBall = () => (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
+        <path d="M2 12h20"/>
+      </svg>
+    );
+    const IconTarget = () => (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>
+      </svg>
+    );
+    const IconBracket = () => (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 4v6h6"/><path d="M4 10 8 6"/><path d="M4 20v-6h6"/><path d="M4 14l4 4"/>
+        <path d="M20 4v6h-6"/><path d="M20 10l-4-4"/><path d="M20 20v-6h-6"/><path d="M20 14l-4 4"/>
+      </svg>
+    );
+    const IconUser = () => (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+      </svg>
+    );
+    const IconCheck = () => (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+    );
+    const IconStats = () => (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/>
+        <line x1="6" x2="6" y1="20" y2="14"/>
+      </svg>
+    );
+    const IconLogout = () => (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/>
+        <line x1="21" x2="9" y1="12" y2="12"/>
+      </svg>
+    );
+
+    // ==========================================
+    // LOADING COMPONENT
+    // ==========================================
+    function Loading({ text = "Cargando..." }) {
+      return (
+        <div className="flex flex-col items-center justify-center py-12 gap-3">
+          <div className="spinner"></div>
+          <p className="text-sm text-gray-400">{text}</p>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // TEAM FLAG COMPONENT
+    // ==========================================
+    function TeamFlag({ team, size = 24 }) {
+      const src = FLAG_API(team);
+      if (!src) return <span className="inline-block w-6 h-4 bg-gray-600 rounded-sm"></span>;
+      return <img src={src} alt={team} className="inline-block rounded-sm" style={{ width: size, height: size * 0.75 }} onError={(e) => { e.target.style.display = 'none'; }} />;
+    }
+
+    // ==========================================
+    // API HELPER — llama al backend FastAPI
+    // ==========================================
+    const API_BASE = window.location.origin;
+
+    async function apiCall(endpoint, body) {
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return res.json();
+    }
+
+    // ==========================================
+    // AUTH HEADER (logo + banderas)
+    // ==========================================
+    function AuthHeader() {
+      return (
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-mundial-gold to-yellow-600 mb-4 glow-gold">
+            <span className="text-3xl">⚽</span>
+          </div>
+          <h1 className="font-display text-3xl gradient-text mb-2">PENCA MUNDIAL</h1>
+          <h2 className="font-display text-xl text-mundial-cyan">2026</h2>
+          <div className="flex items-center justify-center gap-2 mt-2 text-sm text-gray-400">
+            <span>🇺🇸</span><span>🇲🇽</span><span>🇨🇦</span>
+          </div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // AUTH SCREEN — Login / Register / Verify
+    // ==========================================
+    function AuthScreen({ onLogin }) {
+      const [mode, setMode] = useState('login'); // login | register | verify
+      const [nombre, setNombre] = useState('');
+      const [password, setPassword] = useState('');
+      const [telefono, setTelefono] = useState('');
+      const [codigo, setCodigo] = useState('');
+      const [pendingTel, setPendingTel] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState('');
+      const [success, setSuccess] = useState('');
+      const [showPassword, setShowPassword] = useState(false);
+
+      const resetFields = () => {
+        setError('');
+        setSuccess('');
+        setCodigo('');
+      };
+
+      // ---- LOGIN ----
+      const handleLogin = async (e) => {
+        e.preventDefault();
+        if (!nombre.trim() || !password) { setError('Completa todos los campos'); return; }
+        setLoading(true);
+        setError('');
+
+        try {
+          const result = await apiCall('/api/login', { nombre: nombre.trim(), password });
+
+          if (result.error) {
+            if (result.necesita_verificacion) {
+              setPendingTel(result.telefono);
+              setMode('verify');
+              setError('');
+              setSuccess('Tu telefono no esta verificado. Ingresa el codigo que te enviamos por WhatsApp.');
+            } else {
+              setError(result.error);
+            }
+          } else if (result.ok) {
+            localStorage.setItem('penca_user', JSON.stringify(result.usuario));
+            onLogin(result.usuario);
+          }
+        } catch (err) {
+          setError('Error de conexion. Intenta de nuevo.');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // ---- REGISTER ----
+      const handleRegister = async (e) => {
+        e.preventDefault();
+        if (!nombre.trim() || !password || !telefono.trim()) {
+          setError('Completa todos los campos'); return;
+        }
+        if (password.length < 4) { setError('La contraseña debe tener al menos 4 caracteres'); return; }
+
+        setLoading(true);
+        setError('');
+
+        try {
+          const telClean = telefono.replace(/\D/g, '');
+          const result = await apiCall('/api/register', {
+            nombre: nombre.trim(),
+            password,
+            telefono: telClean
+          });
+
+          if (result.error) {
+            setError(result.error);
+          } else if (result.ok) {
+            setPendingTel(result.telefono);
+            setMode('verify');
+            setError('');
+            setSuccess('Te enviamos un codigo de 6 digitos por WhatsApp. Ingresalo para verificar tu cuenta.');
+          }
+        } catch (err) {
+          setError('Error de conexion. Intenta de nuevo.');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // ---- VERIFY ----
+      const handleVerify = async (e) => {
+        e.preventDefault();
+        if (codigo.length !== 6) { setError('El codigo debe tener 6 digitos'); return; }
+        setLoading(true);
+        setError('');
+
+        try {
+          const result = await apiCall('/api/verify-phone', {
+            telefono: pendingTel,
+            codigo
+          });
+
+          if (result.error) {
+            setError(result.error);
+          } else if (result.ok) {
+            localStorage.setItem('penca_user', JSON.stringify(result.usuario));
+            onLogin(result.usuario);
+          }
+        } catch (err) {
+          setError('Error de conexion. Intenta de nuevo.');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // ---- RESEND CODE ----
+      const handleResend = async () => {
+        setLoading(true);
+        setError('');
+
+        try {
+          const result = await apiCall('/api/resend-code', { telefono: pendingTel });
+          if (result.error) {
+            setError(result.error);
+          } else {
+            setSuccess('Nuevo codigo enviado por WhatsApp');
+          }
+        } catch (err) {
+          setError('Error reenviando codigo');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const inputClass = "w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white placeholder-gray-500 focus:outline-none focus:border-mundial-cyan focus:ring-1 focus:ring-mundial-cyan transition";
+
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4">
+          <div className="w-full max-w-md">
+            <AuthHeader />
+
+            {/* ======= VERIFY PHONE ======= */}
+            {mode === 'verify' && (
+              <form onSubmit={handleVerify} className="glass rounded-2xl p-6 space-y-4 fade-in">
+                <div className="text-center mb-2">
+                  <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-mundial-cyan/20 text-mundial-cyan mb-2">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                  </div>
+                  <h3 className="font-display text-lg text-white">Verifica tu WhatsApp</h3>
+                </div>
+
+                {success && (
+                  <p className="text-mundial-green text-sm bg-green-500/10 border border-green-500/20 rounded-lg px-3 py-2">{success}</p>
+                )}
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-300 mb-1.5">Codigo de verificacion</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength="6"
+                    value={codigo}
+                    onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))}
+                    placeholder="123456"
+                    className={`${inputClass} text-center text-2xl tracking-[0.5em] font-mono`}
+                    autoFocus
+                  />
+                </div>
+
+                {error && (
+                  <p className="text-mundial-red text-sm bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{error}</p>
+                )}
+
+                <button type="submit" disabled={loading || codigo.length !== 6} className="w-full btn-secondary text-white font-semibold py-3 rounded-xl disabled:opacity-50">
+                  {loading ? 'Verificando...' : 'Verificar'}
+                </button>
+
+                <div className="flex items-center justify-between text-xs">
+                  <button type="button" onClick={handleResend} disabled={loading} className="text-mundial-cyan hover:underline disabled:opacity-50">
+                    Reenviar codigo
+                  </button>
+                  <button type="button" onClick={() => { setMode('login'); resetFields(); }} className="text-gray-400 hover:text-white">
+                    Volver al login
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* ======= LOGIN ======= */}
+            {mode === 'login' && (
+              <form onSubmit={handleLogin} className="glass rounded-2xl p-6 space-y-4 fade-in">
+                <h3 className="font-display text-lg text-white text-center mb-2">Iniciar sesion</h3>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-300 mb-1.5">Nombre</label>
+                  <input
+                    type="text"
+                    value={nombre}
+                    onChange={(e) => setNombre(e.target.value)}
+                    placeholder="Tu nombre en la penca"
+                    className={inputClass}
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-300 mb-1.5">Contraseña</label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Tu contraseña"
+                      className={inputClass}
+                    />
+                    <button type="button" onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs">
+                      {showPassword ? 'Ocultar' : 'Ver'}
+                    </button>
+                  </div>
+                </div>
+
+                {error && (
+                  <p className="text-mundial-red text-sm bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{error}</p>
+                )}
+
+                <button type="submit" disabled={loading} className="w-full btn-primary text-white font-semibold py-3 rounded-xl disabled:opacity-50">
+                  {loading ? 'Entrando...' : 'Entrar'}
+                </button>
+
+                <p className="text-center text-sm text-gray-400">
+                  No tenes cuenta?{' '}
+                  <button type="button" onClick={() => { setMode('register'); resetFields(); }} className="text-mundial-cyan hover:underline font-medium">
+                    Registrate
+                  </button>
+                </p>
+              </form>
+            )}
+
+            {/* ======= REGISTER ======= */}
+            {mode === 'register' && (
+              <form onSubmit={handleRegister} className="glass rounded-2xl p-6 space-y-4 fade-in">
+                <h3 className="font-display text-lg text-white text-center mb-2">Crear cuenta</h3>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-300 mb-1.5">Nombre</label>
+                  <input
+                    type="text"
+                    value={nombre}
+                    onChange={(e) => setNombre(e.target.value)}
+                    placeholder="Ej: Juan"
+                    className={inputClass}
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-300 mb-1.5">Contraseña</label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Minimo 4 caracteres"
+                      className={inputClass}
+                    />
+                    <button type="button" onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs">
+                      {showPassword ? 'Ocultar' : 'Ver'}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-300 mb-1.5">
+                    Telefono de WhatsApp
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-gray-400 text-sm shrink-0">+</span>
+                    <input
+                      type="tel"
+                      value={telefono}
+                      onChange={(e) => setTelefono(e.target.value)}
+                      placeholder="59899123456"
+                      className={inputClass}
+                    />
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">Te enviaremos un codigo por WhatsApp para verificar</p>
+                </div>
+
+                {error && (
+                  <p className="text-mundial-red text-sm bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{error}</p>
+                )}
+
+                <button type="submit" disabled={loading} className="w-full btn-secondary text-white font-semibold py-3 rounded-xl disabled:opacity-50">
+                  {loading ? 'Registrando...' : 'Crear cuenta y verificar'}
+                </button>
+
+                <p className="text-center text-sm text-gray-400">
+                  Ya tenes cuenta?{' '}
+                  <button type="button" onClick={() => { setMode('login'); resetFields(); }} className="text-mundial-cyan hover:underline font-medium">
+                    Inicia sesion
+                  </button>
+                </p>
+              </form>
+            )}
+
+            <p className="text-center text-xs text-gray-500 mt-4">
+              Al registrarte, vinculas tu cuenta web con tu WhatsApp
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // NAVBAR
+    // ==========================================
+    function Navbar({ activeTab, setActiveTab, user, onLogout }) {
+      const tabs = [
+        { id: 'tabla', label: 'Tabla', icon: <IconTrophy /> },
+        { id: 'fixture', label: 'Fixture', icon: <IconCalendar /> },
+        { id: 'resultados', label: 'Resultados', icon: <IconBall /> },
+        { id: 'predicciones', label: 'Predecir', icon: <IconTarget /> },
+        { id: 'goleadores', label: 'Goleadores', icon: <IconStats /> },
+        { id: 'bracket', label: 'Bracket', icon: <IconBracket /> },
+      ];
+
+      return (
+        <header className="sticky top-0 z-50 glass border-b border-white/5">
+          <div className="max-w-6xl mx-auto px-4">
+            {/* Top bar */}
+            <div className="flex items-center justify-between py-3">
+              <div className="flex items-center gap-3">
+                <span className="text-xl">⚽</span>
+                <h1 className="font-display text-lg gradient-text hidden sm:block">PENCA MUNDIAL 2026</h1>
+                <h1 className="font-display text-lg gradient-text sm:hidden">PENCA 2026</h1>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 text-sm text-gray-300">
+                  <IconUser />
+                  <span className="hidden sm:inline">{user.nombre}</span>
+                </div>
+                <button onClick={onLogout} className="p-2 rounded-lg hover:bg-white/5 text-gray-400 hover:text-white transition" title="Salir">
+                  <IconLogout />
+                </button>
+              </div>
+            </div>
+
+            {/* Tabs */}
+            <nav className="nav-scroll flex gap-1 -mb-px">
+              {tabs.map(tab => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium rounded-t-lg whitespace-nowrap transition-all
+                    ${activeTab === tab.id ? 'tab-active text-mundial-cyan' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}
+                >
+                  {tab.icon}
+                  <span className="hidden sm:inline">{tab.label}</span>
+                </button>
+              ))}
+            </nav>
+          </div>
+        </header>
+      );
+    }
+
+    // ==========================================
+    // TABLA DE POSICIONES
+    // ==========================================
+    function TablaPage({ user }) {
+      const [tabla, setTabla] = useState([]);
+      const [loading, setLoading] = useState(true);
+
+      useEffect(() => {
+        loadTabla();
+      }, []);
+
+      const loadTabla = async () => {
+        const { data } = await sb.from('usuarios').select('nombre, puntos, telefono').order('puntos', { ascending: false });
+        setTabla(data || []);
+        setLoading(false);
+      };
+
+      if (loading) return <Loading text="Cargando tabla..." />;
+
+      const totalPreds = tabla.reduce((s, u) => s + (u.puntos || 0), 0);
+
+      return (
+        <div className="fade-in space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl text-white">Tabla de Posiciones</h2>
+            <button onClick={() => { setLoading(true); loadTabla(); }} className="text-xs text-mundial-cyan hover:underline">Actualizar</button>
+          </div>
+
+          {tabla.length === 0 ? (
+            <div className="glass rounded-xl p-8 text-center text-gray-400">
+              <p className="text-lg mb-2">La tabla esta vacia</p>
+              <p className="text-sm">Carga tu primera prediccion para aparecer!</p>
+            </div>
+          ) : (
+            <div className="glass rounded-xl overflow-hidden">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-white/10 text-xs text-gray-400 uppercase">
+                    <th className="px-4 py-3 text-left w-12">#</th>
+                    <th className="px-4 py-3 text-left">Jugador</th>
+                    <th className="px-4 py-3 text-right">Puntos</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tabla.map((u, i) => {
+                    const isMe = u.nombre?.toLowerCase() === user.nombre?.toLowerCase();
+                    const medals = ['🥇', '🥈', '🥉'];
+                    return (
+                      <tr key={i} className={`border-b border-white/5 transition ${isMe ? 'bg-mundial-cyan/10' : 'hover:bg-white/5'}`}>
+                        <td className="px-4 py-3">
+                          {i < 3 ? (
+                            <span className="text-lg">{medals[i]}</span>
+                          ) : (
+                            <span className="text-gray-400 font-medium">{i + 1}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <span className={`font-medium ${isMe ? 'text-mundial-cyan' : 'text-white'}`}>{u.nombre}</span>
+                            {isMe && <span className="text-[10px] bg-mundial-cyan/20 text-mundial-cyan px-1.5 py-0.5 rounded-full">TU</span>}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <span className={`font-bold text-lg ${i === 0 ? 'text-mundial-gold' : i < 3 ? 'text-gray-200' : 'text-gray-300'}`}>
+                            {u.puntos || 0}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Puntos info */}
+          <div className="glass-light rounded-xl p-4 text-sm text-gray-400">
+            <p className="font-medium text-gray-300 mb-1">Sistema de puntos</p>
+            <div className="flex flex-wrap gap-4">
+              <span><span className="text-mundial-gold font-bold">3 pts</span> — Resultado exacto</span>
+              <span><span className="text-mundial-cyan font-bold">1 pt</span> — Ganador correcto</span>
+              <span><span className="text-gray-500 font-bold">0 pts</span> — Errado</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // FIXTURE (Proximos partidos)
+    // ==========================================
+    function FixturePage() {
+      const [partidos, setPartidos] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [filtroGrupo, setFiltroGrupo] = useState('todos');
+
+      useEffect(() => {
+        loadFixture();
+      }, []);
+
+      const loadFixture = async () => {
+        const { data } = await sb.from('partidos')
+          .select('*')
+          .eq('jugado', false)
+          .order('fecha', { ascending: true });
+        setPartidos(data || []);
+        setLoading(false);
+      };
+
+      const grupos = useMemo(() => {
+        const g = new Set(partidos.map(p => p.grupo).filter(Boolean));
+        return ['todos', ...Array.from(g).sort()];
+      }, [partidos]);
+
+      const filtered = filtroGrupo === 'todos' ? partidos : partidos.filter(p => p.grupo === filtroGrupo);
+
+      if (loading) return <Loading text="Cargando fixture..." />;
+
+      return (
+        <div className="fade-in space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="font-display text-xl text-white">Proximos Partidos</h2>
+            <span className="text-sm text-gray-400">{partidos.length} partidos pendientes</span>
+          </div>
+
+          {/* Group filter */}
+          {grupos.length > 2 && (
+            <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-thin">
+              {grupos.map(g => (
+                <button
+                  key={g}
+                  onClick={() => setFiltroGrupo(g)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition
+                    ${filtroGrupo === g ? 'bg-mundial-cyan/20 text-mundial-cyan border border-mundial-cyan/30' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}
+                >
+                  {g === 'todos' ? 'Todos' : getGroupLabel(g)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {filtered.length === 0 ? (
+            <div className="glass rounded-xl p-8 text-center text-gray-400">
+              <p>No hay partidos proximos</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filtered.map(p => (
+                <div key={p.id} className="glass match-card rounded-xl p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-white/5 text-gray-400">{getGroupLabel(p.grupo)}</span>
+                    <span className="text-xs text-gray-500">{formatFechaCompleta(p.fecha)}</span>
+                  </div>
+                  <div className="flex items-center justify-center gap-4">
+                    <div className="flex items-center gap-2 flex-1 justify-end">
+                      <span className="font-medium text-white text-right">{p.equipo_local}</span>
+                      <TeamFlag team={p.equipo_local} />
+                    </div>
+                    <span className="text-xs font-bold text-gray-500 px-3">VS</span>
+                    <div className="flex items-center gap-2 flex-1">
+                      <TeamFlag team={p.equipo_visitante} />
+                      <span className="font-medium text-white">{p.equipo_visitante}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // RESULTADOS
+    // ==========================================
+    function ResultadosPage() {
+      const [partidos, setPartidos] = useState([]);
+      const [loading, setLoading] = useState(true);
+
+      useEffect(() => {
+        loadResultados();
+      }, []);
+
+      const loadResultados = async () => {
+        const { data } = await sb.from('partidos')
+          .select('*')
+          .eq('jugado', true)
+          .order('fecha', { ascending: false });
+        setPartidos(data || []);
+        setLoading(false);
+      };
+
+      if (loading) return <Loading text="Cargando resultados..." />;
+
+      return (
+        <div className="fade-in space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl text-white">Resultados</h2>
+            <span className="text-sm text-gray-400">{partidos.length} partidos jugados</span>
+          </div>
+
+          {partidos.length === 0 ? (
+            <div className="glass rounded-xl p-8 text-center text-gray-400">
+              <p className="text-lg mb-2">No hay resultados aun</p>
+              <p className="text-sm">Los resultados apareceran cuando se jueguen los partidos</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {partidos.map(p => (
+                <div key={p.id} className="glass match-card rounded-xl p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-white/5 text-gray-400">{getGroupLabel(p.grupo)}</span>
+                    <span className="text-xs text-gray-500">{formatFecha(p.fecha)}</span>
+                  </div>
+                  <div className="flex items-center justify-center gap-3">
+                    <div className="flex items-center gap-2 flex-1 justify-end">
+                      <span className={`font-medium ${p.goles_local > p.goles_visitante ? 'text-white' : 'text-gray-400'}`}>{p.equipo_local}</span>
+                      <TeamFlag team={p.equipo_local} />
+                    </div>
+                    <div className="flex items-center gap-2 bg-white/10 rounded-lg px-4 py-1.5">
+                      <span className={`text-xl font-bold ${p.goles_local > p.goles_visitante ? 'text-mundial-gold' : 'text-white'}`}>{p.goles_local}</span>
+                      <span className="text-gray-500">-</span>
+                      <span className={`text-xl font-bold ${p.goles_visitante > p.goles_local ? 'text-mundial-gold' : 'text-white'}`}>{p.goles_visitante}</span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-1">
+                      <TeamFlag team={p.equipo_visitante} />
+                      <span className={`font-medium ${p.goles_visitante > p.goles_local ? 'text-white' : 'text-gray-400'}`}>{p.equipo_visitante}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // PREDICCIONES
+    // ==========================================
+    function PrediccionesPage({ user }) {
+      const [partidos, setPartidos] = useState([]);
+      const [misPreds, setMisPreds] = useState({});
+      const [loading, setLoading] = useState(true);
+      const [saving, setSaving] = useState({});
+      const [saved, setSaved] = useState({});
+      const [scores, setScores] = useState({});
+
+      useEffect(() => {
+        loadData();
+      }, []);
+
+      const loadData = async () => {
+        // Load upcoming matches
+        const { data: matches } = await sb.from('partidos')
+          .select('*')
+          .eq('jugado', false)
+          .order('fecha', { ascending: true });
+
+        // Load my predictions
+        const { data: preds } = await sb.from('predicciones')
+          .select('*')
+          .eq('usuario_telefono', user.telefono);
+
+        const predsMap = {};
+        const scoresMap = {};
+        (preds || []).forEach(p => {
+          predsMap[p.partido_id] = p;
+          scoresMap[p.partido_id] = { local: String(p.goles_local), visitante: String(p.goles_visitante) };
+        });
+
+        setPartidos(matches || []);
+        setMisPreds(predsMap);
+        setScores(scoresMap);
+        setLoading(false);
+      };
+
+      const handleScoreChange = (partidoId, team, value) => {
+        if (value !== '' && !/^\d{1,2}$/.test(value)) return;
+        setScores(prev => ({
+          ...prev,
+          [partidoId]: { ...prev[partidoId], [team]: value }
+        }));
+        // Clear saved status when editing
+        setSaved(prev => ({ ...prev, [partidoId]: false }));
+      };
+
+      const handleSave = async (partido) => {
+        const score = scores[partido.id];
+        if (!score || score.local === '' || score.local === undefined || score.visitante === '' || score.visitante === undefined) return;
+
+        const gl = parseInt(score.local);
+        const gv = parseInt(score.visitante);
+        if (isNaN(gl) || isNaN(gv)) return;
+
+        setSaving(prev => ({ ...prev, [partido.id]: true }));
+
+        try {
+          await sb.from('predicciones').upsert({
+            usuario_telefono: user.telefono,
+            partido_id: partido.id,
+            goles_local: gl,
+            goles_visitante: gv,
+          }, { onConflict: 'usuario_telefono,partido_id' });
+
+          setSaved(prev => ({ ...prev, [partido.id]: true }));
+          setMisPreds(prev => ({
+            ...prev,
+            [partido.id]: { goles_local: gl, goles_visitante: gv }
+          }));
+        } catch (err) {
+          console.error('Error saving:', err);
+        } finally {
+          setSaving(prev => ({ ...prev, [partido.id]: false }));
+        }
+      };
+
+      if (loading) return <Loading text="Cargando partidos..." />;
+
+      const predsCount = Object.keys(misPreds).length;
+
+      return (
+        <div className="fade-in space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="font-display text-xl text-white">Cargar Predicciones</h2>
+            <span className="text-sm text-gray-400">
+              {predsCount} de {partidos.length} cargadas
+            </span>
+          </div>
+
+          {/* Progress bar */}
+          {partidos.length > 0 && (
+            <div className="w-full bg-white/5 rounded-full h-2">
+              <div
+                className="h-2 rounded-full bg-gradient-to-r from-mundial-cyan to-mundial-gold transition-all"
+                style={{ width: `${(predsCount / partidos.length) * 100}%` }}
+              />
+            </div>
+          )}
+
+          {partidos.length === 0 ? (
+            <div className="glass rounded-xl p-8 text-center text-gray-400">
+              <p className="text-lg mb-2">No hay partidos proximos</p>
+              <p className="text-sm">Espera a que se sincronicen los partidos del mundial</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {partidos.map(p => {
+                const score = scores[p.id] || {};
+                const hasPred = misPreds[p.id];
+                const isSaving = saving[p.id];
+                const isSaved = saved[p.id];
+                const canSave = score.local !== '' && score.local !== undefined && score.visitante !== '' && score.visitante !== undefined;
+
+                return (
+                  <div key={p.id} className={`glass match-card rounded-xl p-4 ${hasPred && !isSaved ? 'border-l-2 border-l-mundial-green' : ''}`}>
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-white/5 text-gray-400">{getGroupLabel(p.grupo)}</span>
+                      <span className="text-xs text-gray-500">{formatFechaCompleta(p.fecha)}</span>
+                    </div>
+
+                    <div className="flex items-center justify-center gap-2 sm:gap-4">
+                      {/* Local */}
+                      <div className="flex items-center gap-2 flex-1 justify-end">
+                        <span className="font-medium text-white text-right text-sm sm:text-base">{p.equipo_local}</span>
+                        <TeamFlag team={p.equipo_local} />
+                      </div>
+
+                      {/* Score inputs */}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min="0" max="20"
+                          value={score.local ?? ''}
+                          onChange={(e) => handleScoreChange(p.id, 'local', e.target.value)}
+                          className="w-10 h-10 text-center rounded-lg bg-white/10 border border-white/20 text-white font-bold text-lg focus:outline-none focus:border-mundial-cyan focus:ring-1 focus:ring-mundial-cyan"
+                          placeholder="-"
+                        />
+                        <span className="text-gray-500 text-sm">-</span>
+                        <input
+                          type="number"
+                          min="0" max="20"
+                          value={score.visitante ?? ''}
+                          onChange={(e) => handleScoreChange(p.id, 'visitante', e.target.value)}
+                          className="w-10 h-10 text-center rounded-lg bg-white/10 border border-white/20 text-white font-bold text-lg focus:outline-none focus:border-mundial-cyan focus:ring-1 focus:ring-mundial-cyan"
+                          placeholder="-"
+                        />
+                      </div>
+
+                      {/* Visitante */}
+                      <div className="flex items-center gap-2 flex-1">
+                        <TeamFlag team={p.equipo_visitante} />
+                        <span className="font-medium text-white text-sm sm:text-base">{p.equipo_visitante}</span>
+                      </div>
+
+                      {/* Save button */}
+                      <button
+                        onClick={() => handleSave(p)}
+                        disabled={!canSave || isSaving}
+                        className={`ml-2 p-2 rounded-lg transition text-sm font-medium whitespace-nowrap
+                          ${isSaved ? 'bg-mundial-green/20 text-mundial-green' :
+                            canSave ? 'btn-secondary text-white' : 'bg-white/5 text-gray-500 cursor-not-allowed'}`}
+                        title={hasPred ? 'Actualizar' : 'Guardar'}
+                      >
+                        {isSaving ? '...' : isSaved ? <IconCheck /> : hasPred ? '✏️' : '💾'}
+                      </button>
+                    </div>
+
+                    {hasPred && !isSaved && (
+                      <p className="text-xs text-mundial-green mt-2 text-center">
+                        Prediccion cargada: {hasPred.goles_local} - {hasPred.goles_visitante}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // GOLEADORES
+    // ==========================================
+    function GoleadoresPage() {
+      const [goleadores, setGoleadores] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [tab, setTab] = useState('goles'); // goles | asistencias
+
+      useEffect(() => {
+        loadGoleadores();
+      }, []);
+
+      const loadGoleadores = async () => {
+        const { data } = await sb.from('goleadores')
+          .select('*')
+          .order('goals', { ascending: false });
+        setGoleadores(data || []);
+        setLoading(false);
+      };
+
+      if (loading) return <Loading text="Cargando goleadores..." />;
+
+      const sorted = tab === 'goles'
+        ? [...goleadores].sort((a, b) => (b.goals || 0) - (a.goals || 0))
+        : [...goleadores].sort((a, b) => (b.assists || 0) - (a.assists || 0));
+
+      return (
+        <div className="fade-in space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl text-white">Goleadores y Asistidores</h2>
+          </div>
+
+          {/* Toggle */}
+          <div className="flex gap-2">
+            <button
+              onClick={() => setTab('goles')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition
+                ${tab === 'goles' ? 'bg-mundial-gold/20 text-mundial-gold border border-mundial-gold/30' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}
+            >
+              ⚽ Goleadores
+            </button>
+            <button
+              onClick={() => setTab('asistencias')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition
+                ${tab === 'asistencias' ? 'bg-mundial-cyan/20 text-mundial-cyan border border-mundial-cyan/30' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}
+            >
+              👟 Asistidores
+            </button>
+          </div>
+
+          {sorted.length === 0 ? (
+            <div className="glass rounded-xl p-8 text-center text-gray-400">
+              <p className="text-lg mb-2">Sin datos de goleadores aun</p>
+              <p className="text-sm">Los datos se actualizan automaticamente cuando arranca el mundial</p>
+            </div>
+          ) : (
+            <div className="glass rounded-xl overflow-hidden">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-white/10 text-xs text-gray-400 uppercase">
+                    <th className="px-4 py-3 text-left w-12">#</th>
+                    <th className="px-4 py-3 text-left">Jugador</th>
+                    <th className="px-4 py-3 text-left">Equipo</th>
+                    <th className="px-4 py-3 text-right">{tab === 'goles' ? 'Goles' : 'Asist.'}</th>
+                    <th className="px-4 py-3 text-right hidden sm:table-cell">PJ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sorted.map((g, i) => (
+                    <tr key={g.id || i} className="border-b border-white/5 hover:bg-white/5 transition">
+                      <td className="px-4 py-3 text-gray-400 font-medium">{i + 1}</td>
+                      <td className="px-4 py-3 font-medium text-white">{g.player_name}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <TeamFlag team={g.team} size={20} />
+                          <span className="text-gray-300 text-sm">{g.team}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span className={`font-bold text-lg ${i === 0 ? 'text-mundial-gold' : i < 3 ? 'text-gray-200' : 'text-gray-300'}`}>
+                          {tab === 'goles' ? g.goals || 0 : g.assists || 0}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right text-gray-400 hidden sm:table-cell">{g.matches_played || 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // BRACKET (Playoff)
+    // ==========================================
+    function BracketPage() {
+      const [partidos, setPartidos] = useState([]);
+      const [loading, setLoading] = useState(true);
+
+      useEffect(() => {
+        loadBracket();
+      }, []);
+
+      const loadBracket = async () => {
+        const { data } = await sb.from('partidos')
+          .select('*')
+          .not('grupo', 'like', 'GROUP_%')
+          .order('fecha', { ascending: true });
+        setPartidos(data || []);
+        setLoading(false);
+      };
+
+      if (loading) return <Loading text="Cargando bracket..." />;
+
+      const stages = ['LAST_32', 'ROUND_OF_16', 'QUARTER_FINALS', 'SEMI_FINALS', 'THIRD_PLACE', 'FINAL'];
+      const stageMatches = {};
+      stages.forEach(s => {
+        stageMatches[s] = partidos.filter(p => p.grupo === s);
+      });
+
+      // Filter out stages with no matches
+      const activeStages = stages.filter(s => stageMatches[s].length > 0);
+
+      if (activeStages.length === 0) {
+        return (
+          <div className="fade-in space-y-4">
+            <h2 className="font-display text-xl text-white">Bracket de Playoffs</h2>
+            <div className="glass rounded-xl p-8 text-center text-gray-400">
+              <p className="text-lg mb-2">Bracket no disponible aun</p>
+              <p className="text-sm">El bracket se genera cuando comience la fase eliminatoria</p>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="fade-in space-y-6">
+          <h2 className="font-display text-xl text-white">Bracket de Playoffs</h2>
+
+          <div className="overflow-x-auto scrollbar-thin pb-4">
+            <div className="flex gap-6" style={{ minWidth: activeStages.length * 220 }}>
+              {activeStages.map(stage => (
+                <div key={stage} className="flex-shrink-0" style={{ width: 200 }}>
+                  <h3 className="font-display text-sm text-mundial-cyan mb-3 text-center">
+                    {stageNames[stage] || stage}
+                  </h3>
+                  <div className="space-y-3">
+                    {stageMatches[stage].map(p => (
+                      <div key={p.id} className="glass rounded-lg p-3 bracket-match">
+                        <div className="space-y-1.5">
+                          <div className={`flex items-center justify-between ${p.jugado && p.goles_local > p.goles_visitante ? 'text-white' : 'text-gray-400'}`}>
+                            <div className="flex items-center gap-1.5">
+                              <TeamFlag team={p.equipo_local} size={16} />
+                              <span className="text-xs font-medium truncate max-w-[100px]">{p.equipo_local}</span>
+                            </div>
+                            <span className={`text-sm font-bold ${p.jugado ? '' : 'text-gray-600'}`}>
+                              {p.jugado ? p.goles_local : '-'}
+                            </span>
+                          </div>
+                          <div className="border-t border-white/5"></div>
+                          <div className={`flex items-center justify-between ${p.jugado && p.goles_visitante > p.goles_local ? 'text-white' : 'text-gray-400'}`}>
+                            <div className="flex items-center gap-1.5">
+                              <TeamFlag team={p.equipo_visitante} size={16} />
+                              <span className="text-xs font-medium truncate max-w-[100px]">{p.equipo_visitante}</span>
+                            </div>
+                            <span className={`text-sm font-bold ${p.jugado ? '' : 'text-gray-600'}`}>
+                              {p.jugado ? p.goles_visitante : '-'}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-gray-500 mt-1.5 text-center">{formatFechaCompleta(p.fecha)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // MIS PREDICCIONES (historial con puntos)
+    // ==========================================
+    function MisPrediccionesSection({ user }) {
+      const [preds, setPreds] = useState([]);
+      const [loading, setLoading] = useState(true);
+
+      useEffect(() => {
+        loadPreds();
+      }, []);
+
+      const loadPreds = async () => {
+        const { data } = await sb.from('predicciones')
+          .select('*, partidos(*)')
+          .eq('usuario_telefono', user.telefono)
+          .order('created_at', { ascending: false });
+        setPreds(data || []);
+        setLoading(false);
+      };
+
+      if (loading) return <Loading text="Cargando tus predicciones..." />;
+
+      if (preds.length === 0) {
+        return (
+          <div className="glass rounded-xl p-6 text-center text-gray-400 mt-4">
+            <p>No tenes predicciones aun. Anda a la tab "Predecir" para cargarlas!</p>
+          </div>
+        );
+      }
+
+      const totalPts = preds.reduce((s, p) => s + (p.puntos_obtenidos || 0), 0);
+      const exactos = preds.filter(p => p.puntos_obtenidos === 3).length;
+      const ganador = preds.filter(p => p.puntos_obtenidos === 1).length;
+
+      return (
+        <div className="mt-6 space-y-4">
+          {/* Stats summary */}
+          <div className="grid grid-cols-3 gap-3">
+            <div className="glass-light rounded-xl p-3 text-center">
+              <p className="text-2xl font-bold text-mundial-gold">{totalPts}</p>
+              <p className="text-xs text-gray-400">Puntos</p>
+            </div>
+            <div className="glass-light rounded-xl p-3 text-center">
+              <p className="text-2xl font-bold text-mundial-green">{exactos}</p>
+              <p className="text-xs text-gray-400">Exactos</p>
+            </div>
+            <div className="glass-light rounded-xl p-3 text-center">
+              <p className="text-2xl font-bold text-mundial-cyan">{ganador}</p>
+              <p className="text-xs text-gray-400">Ganador OK</p>
+            </div>
+          </div>
+
+          {/* Predictions list */}
+          <div className="space-y-2">
+            {preds.map(pred => {
+              const partido = pred.partidos || {};
+              const ptsColor = pred.puntos_obtenidos === 3 ? 'text-mundial-gold bg-mundial-gold/10' :
+                              pred.puntos_obtenidos === 1 ? 'text-mundial-cyan bg-mundial-cyan/10' :
+                              partido.jugado ? 'text-gray-500 bg-white/5' : 'text-gray-400 bg-white/5';
+
+              return (
+                <div key={pred.id} className="glass-light rounded-lg p-3 flex items-center justify-between">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                      <TeamFlag team={partido.equipo_local} size={16} />
+                      <span className="text-xs text-gray-300 truncate">{partido.equipo_local}</span>
+                      <span className="text-xs font-bold text-white mx-1">{pred.goles_local}-{pred.goles_visitante}</span>
+                      <span className="text-xs text-gray-300 truncate">{partido.equipo_visitante}</span>
+                      <TeamFlag team={partido.equipo_visitante} size={16} />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 ml-2">
+                    {partido.jugado && (
+                      <span className="text-[10px] text-gray-500">
+                        Real: {partido.goles_local}-{partido.goles_visitante}
+                      </span>
+                    )}
+                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${ptsColor}`}>
+                      {partido.jugado ? `${pred.puntos_obtenidos} pts` : 'Pendiente'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // MAIN APP
+    // ==========================================
+    function App() {
+      const [user, setUser] = useState(null);
+      const [activeTab, setActiveTab] = useState('tabla');
+
+      useEffect(() => {
+        const stored = localStorage.getItem('penca_user');
+        if (stored) {
+          try {
+            setUser(JSON.parse(stored));
+          } catch {}
+        }
+      }, []);
+
+      const handleLogin = (u) => {
+        setUser(u);
+      };
+
+      const handleLogout = () => {
+        localStorage.removeItem('penca_user');
+        setUser(null);
+      };
+
+      if (!user) return <AuthScreen onLogin={handleLogin} />;
+
+      const renderTab = () => {
+        switch (activeTab) {
+          case 'tabla':
+            return (
+              <div>
+                <TablaPage user={user} />
+                <MisPrediccionesSection user={user} />
+              </div>
+            );
+          case 'fixture': return <FixturePage />;
+          case 'resultados': return <ResultadosPage />;
+          case 'predicciones': return <PrediccionesPage user={user} />;
+          case 'goleadores': return <GoleadoresPage />;
+          case 'bracket': return <BracketPage />;
+          default: return <TablaPage user={user} />;
+        }
+      };
+
+      return (
+        <div className="min-h-screen">
+          <Navbar activeTab={activeTab} setActiveTab={setActiveTab} user={user} onLogout={handleLogout} />
+          <main className="max-w-4xl mx-auto px-4 py-6">
+            {renderTab()}
+          </main>
+
+          {/* Footer */}
+          <footer className="text-center py-6 text-xs text-gray-600">
+            Penca Mundial 2026 — 🇺🇸🇲🇽🇨🇦
+          </footer>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // RENDER
+    // ==========================================
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
