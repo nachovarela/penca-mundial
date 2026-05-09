@@ -1,31 +1,20 @@
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from services.football_api import sincronizar_partidos, get_resultados_hoy, sincronizar_goleadores
 from services.puntos import procesar_partido_terminado
-from db.supabase_client import supabase, get_todos_usuarios, get_tabla
-from twilio.rest import Client
-from config import TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM
+from services.whatsapp import (
+    enviar_mensaje, broadcast, broadcast_personalizado,
+    enviar_resultado_personal, enviar_resumen_semanal
+)
+from db.supabase_client import (
+    supabase, get_todos_usuarios, get_tabla,
+    get_predicciones_partido, get_stats_usuario, get_partidos_sin_prediccion
+)
 from datetime import datetime, timedelta, timezone
+import logging
+
+logger = logging.getLogger(__name__)
 
 scheduler = AsyncIOScheduler()
-twilio_client = Client(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
-
-
-def enviar_mensaje(telefono: str, texto: str):
-    """Envia un mensaje de WhatsApp via Twilio"""
-    twilio_client.messages.create(
-        from_=TWILIO_WHATSAPP_FROM,
-        to=telefono,
-        body=texto
-    )
-
-
-def broadcast(texto: str):
-    """Envia un mensaje a todos los usuarios registrados"""
-    for usuario in get_todos_usuarios():
-        try:
-            enviar_mensaje(usuario["telefono"], texto)
-        except Exception as e:
-            print(f"Error enviando a {usuario['telefono']}: {e}")
 
 
 # =============================================
@@ -34,9 +23,9 @@ def broadcast(texto: str):
 # =============================================
 async def job_sincronizar():
     """Sincroniza partidos y procesa resultados nuevos"""
-    print("Sincronizando partidos...")
+    logger.info("Sincronizando partidos...")
     result = await sincronizar_partidos()
-    print(f"  {result}")
+    logger.info(f"  {result}")
 
     # Procesar partidos terminados
     terminados = supabase.table("partidos") \
@@ -50,14 +39,13 @@ async def job_sincronizar():
 
 # =============================================
 # JOB 2: Recordatorio 1h antes de cada partido
-# Se ejecuta cada 30 min y chequea partidos proximos
+# MEJORADO: personalizado por usuario
 # =============================================
 async def job_recordatorio_pre_partido():
-    """Avisa 1 hora antes de cada partido para cargar predicciones"""
+    """Avisa 1 hora antes con info personalizada"""
     ahora = datetime.now(timezone.utc)
     en_una_hora = ahora + timedelta(hours=1)
 
-    # Buscar partidos que empiezan en ~1 hora (ventana de 30 min)
     partidos = supabase.table("partidos") \
         .select("*") \
         .eq("jugado", False) \
@@ -66,45 +54,45 @@ async def job_recordatorio_pre_partido():
         .execute().data
 
     for p in partidos:
-        # Ver quien NO cargo prediccion aun
         predicciones = supabase.table("predicciones") \
-            .select("usuario_telefono") \
+            .select("usuario_telefono, goles_local, goles_visitante") \
             .eq("partido_id", p["id"]) \
             .execute().data
 
-        telefonos_con_pred = {pred["usuario_telefono"] for pred in predicciones}
+        preds_map = {pred["usuario_telefono"]: pred for pred in predicciones}
         todos = get_todos_usuarios()
-
         hora_partido = p["fecha"][11:16]
-        mensaje_base = (
-            f"ARRANCA EN 1 HORA!\n\n"
-            f"  {p['equipo_local']} vs {p['equipo_visitante']}\n"
-            f"  Hora: {hora_partido} UTC\n\n"
-        )
 
-        for usuario in todos:
+        def hacer_mensaje(usuario):
             tel = usuario["telefono"]
-            if tel in telefonos_con_pred:
-                # Ya cargo prediccion, solo recordar el partido
-                enviar_mensaje(tel, mensaje_base + "Ya tenes tu prediccion cargada. Suerte!")
-            else:
-                # No cargo prediccion, apurar!
-                enviar_mensaje(
-                    tel,
-                    mensaje_base +
-                    "Todavia no cargaste prediccion!\n"
-                    f"Usa: /predecir {p['equipo_local'][:3].upper()} X - "
-                    f"{p['equipo_visitante'][:3].upper()} Y"
+            pred = preds_map.get(tel)
+
+            lineas = [
+                f"ARRANCA EN 1 HORA!\n",
+                f"  {p['equipo_local']} vs {p['equipo_visitante']}",
+                f"  Hora: {hora_partido} UTC\n",
+            ]
+
+            if pred:
+                lineas.append(
+                    f"Tu prediccion: {pred['goles_local']}-{pred['goles_visitante']}"
                 )
+                lineas.append("Ya estas listo. Suerte!")
+            else:
+                lineas.append("Todavia no cargaste prediccion!")
+                lineas.append("Escribe 'predecir' para cargarla rapido")
+
+            return "\n".join(lineas)
+
+        broadcast_personalizado(hacer_mensaje, todos)
 
 
 # =============================================
-# JOB 3: Notificacion de partido terminado
-# Cuando se detecta un resultado nuevo
+# JOB 3: Notificación de partido terminado
+# MEJORADO: resultado personalizado por usuario
 # =============================================
 async def job_notificar_resultado():
-    """Notifica cuando un partido termina con resultado y puntos"""
-    # Buscar partidos terminados en la ultima hora
+    """Notifica resultado con stats personalizadas por usuario"""
     hace_una_hora = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
 
     partidos = supabase.table("partidos") \
@@ -114,55 +102,87 @@ async def job_notificar_resultado():
         .execute().data
 
     for p in partidos:
-        # Chequear si ya notificamos (usando un campo o simplemente re-enviar)
-        predicciones = supabase.table("predicciones") \
-            .select("*, usuarios(nombre)") \
-            .eq("partido_id", p["id"]) \
-            .order("puntos_obtenidos", desc=True) \
-            .execute().data
+        predicciones = get_predicciones_partido(p["id"])
+        todos = get_todos_usuarios()
+        tabla = get_tabla()
+        total_usuarios = len(tabla)
 
-        if not predicciones:
-            continue
-
-        lineas = [
-            f"TERMINO EL PARTIDO!\n\n"
-            f"  {p['equipo_local']} {p['goles_local']} - "
-            f"{p['goles_visitante']} {p['equipo_visitante']}\n\n"
-            f"Puntos ganados:\n"
-        ]
-
+        # Mapa de predicciones por teléfono
+        preds_map = {}
         for pred in predicciones:
+            tel = pred.get("usuario_telefono")
+            if tel:
+                preds_map[tel] = pred
+
+        # Ranking de predicciones para este partido
+        ranking_txt = []
+        for pred in predicciones[:5]:
             nombre = pred.get("usuarios", {}).get("nombre", "?")
-            pts = pred["puntos_obtenidos"]
+            pts = pred.get("puntos_obtenidos", 0)
             pred_txt = f"{pred['goles_local']}-{pred['goles_visitante']}"
             if pts == 3:
-                lineas.append(f"  {nombre}: +3 pts (EXACTO! {pred_txt})")
+                ranking_txt.append(f"  {nombre}: +3 (EXACTO! {pred_txt})")
             elif pts == 1:
-                lineas.append(f"  {nombre}: +1 pt (acerto ganador, {pred_txt})")
+                ranking_txt.append(f"  {nombre}: +1 ({pred_txt})")
             else:
-                lineas.append(f"  {nombre}: 0 pts ({pred_txt})")
+                ranking_txt.append(f"  {nombre}: 0 ({pred_txt})")
 
-        mensaje = "\n".join(lineas)
-        broadcast(mensaje)
+        def hacer_mensaje(usuario):
+            tel = usuario["telefono"]
+            pred = preds_map.get(tel)
+            posicion = next(
+                (i+1 for i, t in enumerate(tabla) if t["nombre"] == usuario["nombre"]),
+                "?"
+            )
+
+            lineas = [
+                f"RESULTADO FINAL\n",
+                f"  {p['equipo_local']} {p['goles_local']} - "
+                f"{p['goles_visitante']} {p['equipo_visitante']}\n",
+            ]
+
+            # Resultado personal
+            if pred:
+                pts = pred.get("puntos_obtenidos", 0)
+                pred_txt = f"{pred['goles_local']}-{pred['goles_visitante']}"
+                if pts == 3:
+                    lineas.append(f"EXACTO! +3 pts (predijiste {pred_txt})")
+                elif pts == 1:
+                    lineas.append(f"Acertaste el ganador! +1 pt ({pred_txt})")
+                else:
+                    lineas.append(f"No fue esta vez ({pred_txt})")
+            else:
+                lineas.append("No cargaste prediccion")
+
+            # Posición actualizada
+            lineas.append(f"\nTu total: {usuario.get('puntos', 0)} pts (puesto {posicion}/{total_usuarios})")
+
+            # Cómo les fue a los demás
+            if ranking_txt:
+                lineas.append("\nPredicciones:")
+                lineas.extend(ranking_txt)
+
+            return "\n".join(lineas)
+
+        broadcast_personalizado(hacer_mensaje, todos)
 
 
 # =============================================
 # JOB 4: Resumen diario a las 22:00 UTC
+# MEJORADO: con más stats
 # =============================================
 async def job_resumen_diario():
-    """Envia resumen del dia con resultados y tabla"""
+    """Resumen del día con resultados, tabla y stats"""
     resultados = await get_resultados_hoy()
     if not resultados:
         return
 
-    tabla = supabase.table("usuarios") \
-        .select("nombre, puntos") \
-        .order("puntos", desc=True) \
-        .limit(5) \
-        .execute().data
+    tabla = get_tabla()
+    top5 = tabla[:5] if tabla else []
 
     lineas = ["RESUMEN DEL DIA\n"]
 
+    # Resultados del día
     for r in resultados:
         gl = r["score"]["fullTime"]["home"]
         gv = r["score"]["fullTime"]["away"]
@@ -170,19 +190,41 @@ async def job_resumen_diario():
             f"  {r['homeTeam']['name']} {gl} - {gv} {r['awayTeam']['name']}"
         )
 
-    lineas.append("\nTop 5 tabla:")
-    for i, u in enumerate(tabla):
-        lineas.append(f"  {i+1}. {u['nombre']} -- {u['puntos']} pts")
+    # Top 5
+    if top5:
+        lineas.append("\nRanking:")
+        medals = ["1.", "2.", "3."]
+        for i, u in enumerate(top5):
+            pos = medals[i] if i < 3 else f"{i+1}."
+            lineas.append(f"  {pos} {u['nombre']} -- {u['puntos']} pts")
 
-    broadcast("\n".join(lineas))
+    # Stats del día
+    partidos_hoy = len(resultados)
+    lineas.append(f"\n{partidos_hoy} partidos jugados hoy")
+
+    # Próximos partidos de mañana
+    manana = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d")
+    proximos = supabase.table("partidos") \
+        .select("equipo_local, equipo_visitante, fecha") \
+        .eq("jugado", False) \
+        .gte("fecha", f"{manana}T00:00:00") \
+        .lte("fecha", f"{manana}T23:59:59") \
+        .execute().data
+
+    if proximos:
+        lineas.append(f"\nManana hay {len(proximos)} partidos!")
+        for p in proximos[:3]:
+            lineas.append(f"  {p['equipo_local']} vs {p['equipo_visitante']}")
+
+    broadcast("\n".join(lineas), get_todos_usuarios())
 
 
 # =============================================
-# JOB 5: Recordatorio diario de partidos del dia
-# A las 8:00 UTC (mañana en Sudamerica)
+# JOB 5: Partidos del día (mañana, 8:00 UTC)
+# MEJORADO: personalizado con predicciones faltantes
 # =============================================
 async def job_partidos_del_dia():
-    """A la mañana avisa que partidos hay hoy"""
+    """Aviso matutino personalizado con partidos sin predicción"""
     hoy = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     partidos = supabase.table("partidos") \
@@ -195,15 +237,103 @@ async def job_partidos_del_dia():
     if not partidos:
         return
 
-    lineas = ["PARTIDOS DE HOY\n"]
-    for p in partidos:
-        hora = p["fecha"][11:16]
-        lineas.append(f"  {p['equipo_local']} vs {p['equipo_visitante']} - {hora} UTC")
+    todos = get_todos_usuarios()
+    ids_partidos = [p["id"] for p in partidos]
 
-    lineas.append("\nNo te olvides de cargar tus predicciones!")
-    lineas.append("Usa: /predecir LOCAL X - VISIT Y")
+    def hacer_mensaje(usuario):
+        tel = usuario["telefono"]
 
-    broadcast("\n".join(lineas))
+        # Ver cuáles ya predijo
+        preds = supabase.table("predicciones") \
+            .select("partido_id") \
+            .eq("usuario_telefono", tel) \
+            .in_("partido_id", ids_partidos) \
+            .execute().data
+        pred_ids = {p["partido_id"] for p in preds}
+
+        sin_pred = [p for p in partidos if p["id"] not in pred_ids]
+        con_pred = [p for p in partidos if p["id"] in pred_ids]
+
+        lineas = [f"PARTIDOS DE HOY\n"]
+
+        for p in partidos:
+            hora = p["fecha"][11:16]
+            estado = " (ya predijiste)" if p["id"] in pred_ids else ""
+            lineas.append(f"  {p['equipo_local']} vs {p['equipo_visitante']} - {hora} UTC{estado}")
+
+        if sin_pred:
+            lineas.append(f"\nTe faltan {len(sin_pred)} predicciones!")
+            lineas.append("Escribe 'predecir' para cargarlas")
+        else:
+            lineas.append("\nTenes todas las predicciones cargadas!")
+
+        return "\n".join(lineas)
+
+    broadcast_personalizado(hacer_mensaje, todos)
+
+
+# =============================================
+# JOB 6: Sincronizar goleadores
+# =============================================
+async def job_sincronizar_goleadores():
+    """Sincroniza tabla de goleadores desde football-data.org"""
+    logger.info("Sincronizando goleadores...")
+    try:
+        result = await sincronizar_goleadores()
+        logger.info(f"  Goleadores: {result}")
+    except Exception as e:
+        logger.error(f"  Error sincronizando goleadores: {e}")
+
+
+# =============================================
+# JOB 7 (NUEVO): Resumen semanal - Domingos 20:00 UTC
+# =============================================
+async def job_resumen_semanal():
+    """Envía resumen semanal personalizado con stats"""
+    hace_una_semana = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+
+    todos = get_todos_usuarios()
+    tabla = get_tabla()
+    total = len(tabla)
+
+    for usuario in todos:
+        tel = usuario["telefono"]
+        try:
+            # Predicciones de la semana
+            preds_semana = supabase.table("predicciones") \
+                .select("puntos_obtenidos, partidos(jugado, fecha)") \
+                .eq("usuario_telefono", tel) \
+                .gte("created_at", hace_una_semana) \
+                .execute().data
+
+            jugadas = [p for p in preds_semana if p.get("partidos", {}).get("jugado")]
+            exactos = sum(1 for p in jugadas if p.get("puntos_obtenidos") == 3)
+            aciertos = sum(1 for p in jugadas if p.get("puntos_obtenidos") == 1)
+            puntos_semana = sum(p.get("puntos_obtenidos", 0) for p in jugadas)
+
+            posicion = next(
+                (i+1 for i, t in enumerate(tabla) if t["nombre"] == usuario["nombre"]),
+                None
+            )
+
+            if posicion is None:
+                continue
+
+            stats = {
+                "puntos_semana": puntos_semana,
+                "predicciones_semana": len(preds_semana),
+                "exactos_semana": exactos,
+                "aciertos_semana": aciertos,
+                "mejor_racha": 0,
+                "posicion": posicion,
+                "total": total,
+                "movimiento": 0,
+            }
+
+            enviar_resumen_semanal(tel, usuario, stats)
+
+        except Exception as e:
+            logger.error(f"Error resumen semanal para {tel}: {e}")
 
 
 # =============================================
@@ -217,7 +347,7 @@ def iniciar_scheduler():
         id="sincronizar"
     )
 
-    # Chequear partidos proximos cada 30 min (para recordatorio 1h antes)
+    # Chequear partidos próximos cada 30 min
     scheduler.add_job(
         job_recordatorio_pre_partido,
         "interval", minutes=30,
@@ -238,29 +368,26 @@ def iniciar_scheduler():
         id="resumen_diario"
     )
 
-    # Partidos del dia a las 8:00 UTC
+    # Partidos del día a las 8:00 UTC
     scheduler.add_job(
         job_partidos_del_dia,
         "cron", hour=8, minute=0,
         id="partidos_del_dia"
     )
 
-    # Sincronizar goleadores cada hora (junto con partidos)
+    # Sincronizar goleadores cada hora
     scheduler.add_job(
         job_sincronizar_goleadores,
         "interval", hours=1,
         id="sincronizar_goleadores"
     )
 
+    # NUEVO: Resumen semanal los domingos a las 20:00 UTC
+    scheduler.add_job(
+        job_resumen_semanal,
+        "cron", day_of_week="sun", hour=20, minute=0,
+        id="resumen_semanal"
+    )
+
     scheduler.start()
-    print("Scheduler iniciado con 6 jobs activos")
-
-
-async def job_sincronizar_goleadores():
-    """Sincroniza tabla de goleadores desde football-data.org"""
-    print("Sincronizando goleadores...")
-    try:
-        result = await sincronizar_goleadores()
-        print(f"  Goleadores: {result}")
-    except Exception as e:
-        print(f"  Error sincronizando goleadores: {e}")
+    logger.info("Scheduler iniciado con 7 jobs activos")

@@ -3,10 +3,7 @@ import random
 import string
 from datetime import datetime, timedelta, timezone
 from db.supabase_client import supabase
-from twilio.rest import Client
-from config import TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM
-
-twilio_client = Client(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
+from services.whatsapp import enviar_mensaje
 
 
 def hash_password(password: str) -> str:
@@ -81,10 +78,9 @@ def registrar_usuario(nombre: str, password: str, telefono: str) -> dict:
 
     # Enviar código por WhatsApp
     try:
-        twilio_client.messages.create(
-            from_=TWILIO_WHATSAPP_FROM,
-            to=tel_formatted,
-            body=f"Tu codigo de verificacion para la Penca Mundial 2026 es: {codigo}\n\nExpira en 10 minutos."
+        enviar_mensaje(
+            tel_formatted,
+            f"Tu codigo de verificacion para la Penca Mundial 2026 es: {codigo}\n\nExpira en 10 minutos."
         )
     except Exception as e:
         print(f"Error enviando codigo a {tel_formatted}: {e}")
@@ -193,10 +189,9 @@ def reenviar_codigo(telefono: str) -> dict:
     }).eq("telefono", tel_formatted).execute()
 
     try:
-        twilio_client.messages.create(
-            from_=TWILIO_WHATSAPP_FROM,
-            to=tel_formatted,
-            body=f"Tu nuevo codigo de verificacion para la Penca Mundial 2026 es: {codigo}\n\nExpira en 10 minutos."
+        enviar_mensaje(
+            tel_formatted,
+            f"Tu nuevo codigo de verificacion para la Penca Mundial 2026 es: {codigo}\n\nExpira en 10 minutos."
         )
     except Exception as e:
         return {"error": f"No se pudo enviar el codigo: {e}"}
