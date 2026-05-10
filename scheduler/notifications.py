@@ -120,12 +120,9 @@ async def job_notificar_resultado():
             nombre = pred.get("usuarios", {}).get("nombre", "?")
             pts = pred.get("puntos_obtenidos", 0)
             pred_txt = f"{pred['goles_local']}-{pred['goles_visitante']}"
-            if pts == 3:
-                ranking_txt.append(f"  {nombre}: +3 (EXACTO! {pred_txt})")
-            elif pts == 1:
-                ranking_txt.append(f"  {nombre}: +1 ({pred_txt})")
-            else:
-                ranking_txt.append(f"  {nombre}: 0 ({pred_txt})")
+            from services.puntos import descripcion_puntos
+            desc = descripcion_puntos(pts)
+            ranking_txt.append(f"  {nombre}: +{pts} {desc} ({pred_txt})")
 
         def hacer_mensaje(usuario):
             tel = usuario["telefono"]
@@ -145,10 +142,10 @@ async def job_notificar_resultado():
             if pred:
                 pts = pred.get("puntos_obtenidos", 0)
                 pred_txt = f"{pred['goles_local']}-{pred['goles_visitante']}"
-                if pts == 3:
-                    lineas.append(f"EXACTO! +3 pts (predijiste {pred_txt})")
-                elif pts == 1:
-                    lineas.append(f"Acertaste el ganador! +1 pt ({pred_txt})")
+                from services.puntos import descripcion_puntos
+                if pts > 0:
+                    desc = descripcion_puntos(pts)
+                    lineas.append(f"{desc} +{pts} pts (predijiste {pred_txt})")
                 else:
                     lineas.append(f"No fue esta vez ({pred_txt})")
             else:
@@ -307,8 +304,9 @@ async def job_resumen_semanal():
                 .execute().data
 
             jugadas = [p for p in preds_semana if p.get("partidos", {}).get("jugado")]
-            exactos = sum(1 for p in jugadas if p.get("puntos_obtenidos") == 3)
-            aciertos = sum(1 for p in jugadas if p.get("puntos_obtenidos") == 1)
+            from services.puntos import es_exacto, es_acierto
+            exactos = sum(1 for p in jugadas if es_exacto(p.get("puntos_obtenidos", 0)))
+            aciertos = sum(1 for p in jugadas if es_acierto(p.get("puntos_obtenidos", 0)))
             puntos_semana = sum(p.get("puntos_obtenidos", 0) for p in jugadas)
 
             posicion = next(

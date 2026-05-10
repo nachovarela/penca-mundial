@@ -767,9 +767,11 @@
           <div className="glass-light rounded-xl p-4 text-sm text-gray-400">
             <p className="font-medium text-gray-300 mb-1">Sistema de puntos</p>
             <div className="flex flex-wrap gap-4">
-              <span><span className="text-mundial-gold font-bold">3 pts</span> — Resultado exacto</span>
-              <span><span className="text-mundial-cyan font-bold">1 pt</span> — Ganador correcto</span>
-              <span><span className="text-gray-500 font-bold">0 pts</span> — Errado</span>
+              <span><span className="text-mundial-gold font-bold">8 pts</span> — Resultado exacto</span>
+              <span><span className="text-mundial-cyan font-bold">5 pts</span> — Ganador + diferencia</span>
+              <span><span className="text-green-400 font-bold">4 pts</span> — Empate correcto</span>
+              <span><span className="text-blue-400 font-bold">3 pts</span> — Solo ganador</span>
+              <span><span className="text-purple-400 font-bold">15 pts</span> — Pred. jugador</span>
             </div>
           </div>
         </div>
@@ -1325,8 +1327,8 @@
       }
 
       const totalPts = preds.reduce((s, p) => s + (p.puntos_obtenidos || 0), 0);
-      const exactos = preds.filter(p => p.puntos_obtenidos === 3).length;
-      const ganador = preds.filter(p => p.puntos_obtenidos === 1).length;
+      const exactos = preds.filter(p => p.puntos_obtenidos === 8).length;
+      const ganador = preds.filter(p => [3, 4, 5].includes(p.puntos_obtenidos)).length;
 
       return (
         <div className="mt-6 space-y-4">
@@ -1350,8 +1352,8 @@
           <div className="space-y-2">
             {preds.map(pred => {
               const partido = pred.partidos || {};
-              const ptsColor = pred.puntos_obtenidos === 3 ? 'text-mundial-gold bg-mundial-gold/10' :
-                              pred.puntos_obtenidos === 1 ? 'text-mundial-cyan bg-mundial-cyan/10' :
+              const ptsColor = pred.puntos_obtenidos === 8 ? 'text-mundial-gold bg-mundial-gold/10' :
+                              pred.puntos_obtenidos >= 3 ? 'text-mundial-cyan bg-mundial-cyan/10' :
                               partido.jugado ? 'text-gray-500 bg-white/5' : 'text-gray-400 bg-white/5';
 
               return (

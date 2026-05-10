@@ -147,10 +147,10 @@ def enviar_resultado_personal(to: str, partido: dict, prediccion: dict, usuario:
 
     if prediccion:
         pred_txt = f"{prediccion['goles_local']}-{prediccion['goles_visitante']}"
-        if pts == 3:
-            lineas.append(f"EXACTO! +3 pts (predijiste {pred_txt})")
-        elif pts == 1:
-            lineas.append(f"Acertaste el ganador! +1 pt (predijiste {pred_txt})")
+        from services.puntos import descripcion_puntos
+        if pts > 0:
+            desc = descripcion_puntos(pts)
+            lineas.append(f"{desc} +{pts} pts (predijiste {pred_txt})")
         else:
             lineas.append(f"No fue esta vez (predijiste {pred_txt})")
     else:

@@ -1,7 +1,8 @@
 import anthropic
 from db.supabase_client import (
     supabase, get_tabla, get_proximos_partidos,
-    get_resultados_recientes, get_goleadores, get_stats_usuario
+    get_resultados_recientes, get_goleadores, get_stats_usuario,
+    get_prediccion_jugadores
 )
 from config import ANTHROPIC_API_KEY
 from datetime import datetime, timezone
@@ -94,6 +95,18 @@ def build_context(telefono: str) -> str:
         for p in preds
     ]) or "Sin predicciones aun"
 
+    # Predicciones de jugadores
+    pred_jugadores = get_prediccion_jugadores(telefono)
+    if pred_jugadores:
+        jugadores_txt = (
+            f"Goleador: {pred_jugadores.get('goleador') or 'Sin cargar'}\n"
+            f"Asistidor: {pred_jugadores.get('asistidor') or 'Sin cargar'}\n"
+            f"Golero menos vencido: {pred_jugadores.get('golero_menos_vencido') or 'Sin cargar'}\n"
+            f"Mejor jugador: {pred_jugadores.get('mejor_jugador') or 'Sin cargar'}"
+        )
+    else:
+        jugadores_txt = "Sin predicciones de jugadores cargadas"
+
     fecha_actual = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     return f"""CONTEXTO DE LA PENCA MUNDIAL 2026
@@ -117,9 +130,21 @@ USUARIO ACTUAL: {usuario_txt}
 SUS PREDICCIONES (ultimas 10):
 {preds_txt}
 
+SUS PREDICCIONES DE JUGADORES:
+{jugadores_txt}
+
+SISTEMA DE PUNTOS:
+- Resultado exacto: 8 pts
+- Ganador + diferencia de goles: 5 pts
+- Empate correcto (no exacto): 4 pts
+- Solo ganador correcto: 3 pts
+- Prediccion de jugador acertada: 15 pts c/u
+
 COMANDOS DISPONIBLES (que podes sugerirle al usuario):
 - 'predecir' para cargar prediccion (menu interactivo)
 - '/predecir LOCAL X - VISIT Y' para carga directa
+- 'jugadores' para predecir goleador, asistidor, golero, mejor jugador
+- 'mis jugadores' para ver sus predicciones de jugadores
 - 'tabla' para ver ranking
 - 'fixture' para proximos partidos
 - 'resultados' para ultimos scores

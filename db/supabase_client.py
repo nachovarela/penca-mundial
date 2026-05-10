@@ -93,8 +93,9 @@ def get_stats_usuario(telefono: str) -> dict:
         .execute().data
 
     jugadas = [p for p in preds if p.get("partidos", {}).get("jugado")]
-    exactos = sum(1 for p in jugadas if p.get("puntos_obtenidos") == 3)
-    aciertos = sum(1 for p in jugadas if p.get("puntos_obtenidos") == 1)
+    from services.puntos import es_exacto, es_acierto
+    exactos = sum(1 for p in jugadas if es_exacto(p.get("puntos_obtenidos", 0)))
+    aciertos = sum(1 for p in jugadas if es_acierto(p.get("puntos_obtenidos", 0)))
     total_puntos = sum(p.get("puntos_obtenidos", 0) for p in jugadas)
 
     return {
@@ -105,6 +106,45 @@ def get_stats_usuario(telefono: str) -> dict:
         "fallos": len(jugadas) - exactos - aciertos,
         "total_puntos": total_puntos,
     }
+
+
+def guardar_prediccion_jugadores(telefono: str, goleador: str = None,
+                                  asistidor: str = None, golero_menos_vencido: str = None,
+                                  mejor_jugador: str = None):
+    """Upsert: guarda o actualiza predicciones de jugadores del torneo"""
+    data = {"usuario_telefono": telefono, "updated_at": "now()"}
+    if goleador is not None:
+        data["goleador"] = goleador
+    if asistidor is not None:
+        data["asistidor"] = asistidor
+    if golero_menos_vencido is not None:
+        data["golero_menos_vencido"] = golero_menos_vencido
+    if mejor_jugador is not None:
+        data["mejor_jugador"] = mejor_jugador
+    return supabase.table("predicciones_jugadores").upsert(data).execute()
+
+
+def get_prediccion_jugadores(telefono: str):
+    """Obtiene las predicciones de jugadores de un usuario"""
+    result = supabase.table("predicciones_jugadores") \
+        .select("*") \
+        .eq("usuario_telefono", telefono) \
+        .execute()
+    return result.data[0] if result.data else None
+
+
+def get_resultados_torneo():
+    """Obtiene los resultados reales del torneo"""
+    return supabase.table("resultados_torneo") \
+        .select("*") \
+        .execute().data
+
+
+def get_todas_predicciones_jugadores():
+    """Obtiene todas las predicciones de jugadores de todos los usuarios"""
+    return supabase.table("predicciones_jugadores") \
+        .select("*, usuarios(nombre, puntos)") \
+        .execute().data
 
 
 def get_partidos_sin_prediccion(telefono: str, limit: int = 5):

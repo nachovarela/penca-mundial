@@ -170,3 +170,35 @@ def api_verify_phone(req: VerifyRequest):
 def api_resend_code(req: ResendCodeRequest):
     result = reenviar_codigo(req.telefono)
     return result
+
+
+# ============ Admin: Resultados del torneo ============
+
+class ResultadoTorneoRequest(BaseModel):
+    categoria: str  # 'goleador', 'asistidor', 'golero_menos_vencido', 'mejor_jugador'
+    jugador: str
+    detalle: str = None
+
+
+@app.post("/api/admin/resultado-torneo")
+def api_cargar_resultado_torneo(req: ResultadoTorneoRequest):
+    """Carga un resultado del torneo (goleador, asistidor, etc.). Uso admin."""
+    categorias_validas = ["goleador", "asistidor", "golero_menos_vencido", "mejor_jugador"]
+    if req.categoria not in categorias_validas:
+        return {"error": f"Categoria invalida. Opciones: {categorias_validas}"}
+
+    from db.supabase_client import supabase
+    supabase.table("resultados_torneo").upsert({
+        "categoria": req.categoria,
+        "jugador": req.jugador.strip(),
+        "detalle": req.detalle,
+    }).execute()
+    return {"status": "ok", "categoria": req.categoria, "jugador": req.jugador}
+
+
+@app.post("/api/admin/procesar-jugadores")
+def api_procesar_predicciones_jugadores():
+    """Procesa las predicciones de jugadores y asigna puntos. Uso admin al final del torneo."""
+    from services.puntos import procesar_predicciones_jugadores
+    procesar_predicciones_jugadores()
+    return {"status": "ok", "message": "Predicciones de jugadores procesadas"}

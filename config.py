@@ -16,3 +16,7 @@ FOOTBALL_API_KEY = os.getenv("FOOTBALL_API_KEY")
 TWILIO_CONTENT_SID_RECORDATORIO = os.getenv("TWILIO_CONTENT_SID_RECORDATORIO")
 TWILIO_CONTENT_SID_RESULTADO = os.getenv("TWILIO_CONTENT_SID_RESULTADO")
 TWILIO_CONTENT_SID_RESUMEN = os.getenv("TWILIO_CONTENT_SID_RESUMEN")
+
+# Fecha de inicio del Mundial 2026 (UTC) - después de esta fecha no se pueden
+# modificar las predicciones de jugadores
+FECHA_INICIO_TORNEO = os.getenv("FECHA_INICIO_TORNEO", "2026-06-11T00:00:00")

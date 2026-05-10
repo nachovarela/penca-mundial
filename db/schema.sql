@@ -48,6 +48,28 @@ CREATE TABLE goleadores (
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
+-- Predicciones de jugadores del torneo
+CREATE TABLE predicciones_jugadores (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    usuario_telefono TEXT REFERENCES usuarios(telefono),
+    goleador TEXT,                    -- máximo goleador
+    asistidor TEXT,                   -- máximo asistidor
+    golero_menos_vencido TEXT,        -- arquero menos vencido
+    mejor_jugador TEXT,               -- balón de oro
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE(usuario_telefono)
+);
+
+-- Resultados reales del torneo (carga manual al final)
+CREATE TABLE resultados_torneo (
+    id SERIAL PRIMARY KEY,
+    categoria TEXT UNIQUE NOT NULL,   -- 'goleador', 'asistidor', 'golero_menos_vencido', 'mejor_jugador'
+    jugador TEXT NOT NULL,
+    detalle TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
 -- Indices para performance
 CREATE INDEX idx_predicciones_usuario ON predicciones(usuario_telefono);
 CREATE INDEX idx_predicciones_partido ON predicciones(partido_id);
@@ -55,3 +77,4 @@ CREATE INDEX idx_partidos_fecha ON partidos(fecha);
 CREATE INDEX idx_partidos_jugado ON partidos(jugado);
 CREATE INDEX idx_goleadores_goals ON goleadores(goals DESC);
 CREATE INDEX idx_goleadores_assists ON goleadores(assists DESC);
+CREATE INDEX idx_pred_jugadores_usuario ON predicciones_jugadores(usuario_telefono);
